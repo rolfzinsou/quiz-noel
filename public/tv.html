@@ -1,0 +1,54 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Quiz de Noël : écran</title><link rel="stylesheet" href="/style.css"></head><body class="tv">
+<section id="home"><h1 class="title">Le grand quiz de la famille 🎄</h1><button id="create">Créer une partie</button></section>
+<main id="app"></main>
+<nav id="setup" hidden><select id="pack" aria-label="Catégorie"></select>
+<select id="amount" aria-label="Questions"><option value="10">10 questions</option><option value="15">15 (aléatoire)</option><option value="20">20 (aléatoire)</option></select>
+<select id="duration" aria-label="Temps"><option value="15">15 secondes</option><option value="20" selected>20 secondes</option><option value="30">30 secondes</option></select>
+<button id="start">▶ Lancer la partie</button></nav>
+<nav id="controls"></nav><p id="msg" role="alert"></p>
+<script src="/socket.io/socket.io.js"></script><script src="/common.js"></script>
+<script>
+let room = load('tv'), last = '';
+addEventListener('keydown', e => {
+  const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d) return;
+  const l = [...document.querySelectorAll('button,select')].filter(x => x.offsetParent);
+  const i = l.indexOf(document.activeElement), n = l[i < 0 ? 0 : (i + d + l.length) % l.length];
+  if (n) { e.preventDefault(); n.focus(); }
+});
+function ready(r) {
+  $('#home').hidden = true;
+  $('#pack').innerHTML = r.packs.map(p => `<option>${esc(p)}</option>`).join('');
+}
+const join = () => room && socket.emit('tv:join', room, r => {
+  if (r.error) { save('tv', null); room = null; $('#home').hidden = false; $('#app').innerHTML = ''; $('#controls').innerHTML = ''; $('#setup').hidden = true; } else ready(r);
+});
+socket.on('connect', join);
+$('#create').onclick = () => socket.emit('tv:create', { origin: location.origin }, r => { room = r; save('tv', r); ready(r); });
+$('#start').onclick = () => socket.emit('admin:start', { pack: $('#pack').value, amount: $('#amount').value, duration: $('#duration').value }, r => $('#msg').textContent = r.error || '');
+const act = action => socket.emit('admin:action', { action });
+const btn = (a, t, c = '') => `<button class="${c}" onclick="act('${a}')">${t}</button>`;
+const names = (list, c) => list.map(p => `<span class="${c}">${esc(p.name)}</span>`).join('');
+function render(s) {
+  let h = '', c = '';
+  $('#setup').hidden = s.phase !== 'lobby';
+  if (s.phase === 'lobby') h = `<h1 class="title">Rejoignez la partie</h1><div class="lobby"><div class="card"><img src="${s.qr}" alt="QR code"><p>${esc(s.url.split('?')[0])}</p></div>
+    <div><p>Code de la partie</p><div class="code">${s.code}</div><p>${s.players.length} joueur(s)</p><div class="chips">${names(s.players, '')}</div></div></div>`;
+  else if (s.phase === 'end') {
+    h = `<h1 class="title">🏆 Les champions</h1><div class="podium">${[1, 0, 2].filter(i => s.players[i]).map(i => `<div class="p${i}"><b>${['🥇', '🥈', '🥉'][s.players.findIndex(p => p.score === s.players[i].score)]}</b><span>${esc(s.players[i].name)}</span><span>${s.players[i].score}</span></div>`).join('')}</div>`;
+    h += board(s.players, 20) + `<h1>Les réponses</h1><ul class="board">${s.history.map(x => `<li><span>${esc(x.q)} <b>${esc(x.a)}</b></span><span>✓ ${x.ok.map(esc).join(', ') || 'personne'}</span></li>`).join('')}</ul>`;
+    c = btn('lobby', '🔁 Nouvelle partie');
+  } else {
+    const rev = s.phase === 'reveal';
+    h = `<div class="top"><span>Question ${s.i + 1} / ${s.total}</span>${rev ? '' : `<span id="timer"></span><span>${s.count} / ${s.players.length} réponses</span>`}</div>
+      ${rev ? '' : `<div class="track"><div id="bar" data-d="${s.duration}"></div></div>`}<h1 class="card question">${esc(s.q)}</h1>
+      <div class="grid">${s.choices.map((x, i) => `<div class="c c${i} ${rev ? (i === s.good ? 'good' : 'dim') : ''}"><i>${'ABCD'[i]}</i>${esc(x)}${rev ? `<small>${s.players.filter(p => p.pick === i).map(p => esc(p.name)).join(', ')}</small>` : ''}</div>`).join('')}</div>`;
+    if (rev) h += `<div class="chips">${names(s.players.filter(p => p.ok), 'yes')}${names(s.players.filter(p => !p.ok), 'no')}</div>${board(s.players, 3)}`;
+    c = (rev ? btn('next', s.i + 1 < s.total ? 'Question suivante ▶' : 'Voir le podium 🏆') : btn('reveal', 'Voir la réponse')) + btn('end', 'Terminer', 'ghost');
+  }
+  $('#app').innerHTML = h;
+  const nav = $('#controls');
+  if (nav.dataset.h !== c) { nav.dataset.h = c; nav.innerHTML = c; if (nav.firstElementChild) nav.firstElementChild.focus(); }
+  if (s.phase === 'lobby' && last !== 'lobby') $('#start').focus();
+  last = s.phase;
+}
+</script></body></html>

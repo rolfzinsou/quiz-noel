@@ -1,0 +1,29 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Jouer</title><link rel="stylesheet" href="/style.css"></head><body>
+<form id="join"><h1>🎅 Rejoindre</h1><input id="code" placeholder="Code de partie" maxlength="4" required><input id="name" placeholder="Ton prénom" maxlength="16" required><button>Jouer</button></form><main id="app"></main><p id="msg" role="alert"></p>
+<script src="/socket.io/socket.io.js"></script><script src="/common.js"></script>
+<script>
+const wanted = (new URLSearchParams(location.search).get('code') || '').toUpperCase();
+let me = load('play');
+if (me && wanted && me.code !== wanted) me = null;
+$('#code').value = wanted;
+function join(data) {
+  socket.emit('play:join', data, r => {
+    if (r.error) { $('#msg').textContent = r.error; $('#join').hidden = false; me = null; save('play', null); return; }
+    me = r; save('play', r); $('#join').hidden = true; $('#msg').textContent = '';
+  });
+}
+socket.on('connect', () => me && join(me));
+$('#join').onsubmit = e => { e.preventDefault(); join({ code: $('#code').value, name: $('#name').value }); };
+const answer = choice => socket.emit('play:answer', { choice });
+function render(s) {
+  const m = s.me; if (!m) return;
+  let h = `<p>${esc(m.name)} : ${m.score} points</p>`;
+  if (s.phase === 'lobby') h += '<h1>Tu es inscrit ! Regarde la télé.</h1>';
+  else if (s.phase === 'question') h += m.answer === null
+    ? `<div id="timer"></div><div class="grid">${s.choices.map((c, i) => `<button class="c c${i}" onclick="answer(${i})"><i>${"ABCD"[i]}</i>${esc(c)}</button>`).join('')}</div>`
+    : '<h1>Réponse envoyée ⏳</h1><p>Résultat à la fin du temps</p><div id="timer"></div>';
+  else if (s.phase === 'reveal') h += `<h1>${m.ok ? '✅ Bonne réponse, +' + m.gain : '❌ Raté'}</h1><p>La bonne réponse : ${esc(s.choices[s.good])}</p>${m.answer === null ? '' : `<p>Ton choix : ${esc(s.choices[m.answer])}</p>`}<p>Tu es ${m.rank}e</p>`;
+  else h += `<h1>Fini ! Tu termines ${m.rank}e 🎉</h1>`;
+  $('#app').innerHTML = h;
+}
+</script></body></html>
